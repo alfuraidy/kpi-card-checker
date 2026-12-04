@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>فاحص بطاقات المؤشرات | KPI Card Checker</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#142623;background:#eef4f1;color-scheme:light;--ink:#153b34;--mint:#d1fae6;--line:#cddad4}*{box-sizing:border-box}body{margin:0}main{max-width:1050px;margin:auto;padding:24px}header,section{border-radius:22px;padding:clamp(18px,4vw,32px);margin-bottom:18px}header{background:#10382f;color:#fff}header h1{margin:.35em 0 .15em;font-size:clamp(2rem,6vw,3.4rem);line-height:1.15}header p{max-width:62ch;color:#d8eae3}small{letter-spacing:.04em}section{background:white;border:1px solid var(--line)}h2{margin-top:0}p{line-height:1.6}.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}button,.upload{font:inherit;font-weight:700;padding:9px 14px;border-radius:9px;background:var(--mint);color:var(--ink);border:1px solid #7faaa0;cursor:pointer}.primary{background:#12634f;color:#fff;border-color:#12634f}button:disabled{opacity:.45;cursor:not-allowed}textarea{display:block;width:100%;min-height:155px;resize:vertical;padding:12px;border:1px solid #75938a;border-radius:12px;font:14px/1.5 ui-monospace,monospace}code{direction:ltr;display:inline-block;overflow-wrap:anywhere}ul{padding-inline-start:24px}.dim{color:#42665b}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin:12px 0}.stat{background:#edf5f1;padding:12px;border-radius:10px}.stat strong{display:block;font-size:1.5rem}.card{border:1px solid var(--line);border-radius:15px;padding:14px;margin-top:9px}.card h3{margin:0;font-size:1.05rem}.tag{font-size:.85rem;font-weight:700;margin-inline-end:7px}.error{color:#a12729}.review{color:#885100}.good{color:#12634f}li{margin:7px 0}footer{padding-block:10px}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.upload:focus-within,button:focus-visible,textarea:focus-visible{outline:3px solid #d47800;outline-offset:3px}
+</style></head>
+<body><main>
+<header><small lang="en" dir="ltr">KPI CARD CHECKER · v0.1</small><h1>فاحص بطاقات المؤشرات</h1><p>اكتشف فجوات التعريف والقياس قبل عرض البطاقات على أصحاب القرار. الفحص يعمل محليًا ولا يرفع البيانات إلى خادم.</p></header>
+<section><h2>١. أدخل البطاقات</h2><p class="dim">ابدأ بالعينة الوهمية أو استورد ملف CSV من Excel بترميز UTF‑8. يقبل الفواصل والفاصلة المنقوطة وعلامة الجدولة.</p>
+<div class="actions"><button id="sample" type="button">حمّل العينة الوهمية</button><label class="upload">استورد CSV<input class="sr" id="file" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values"></label></div>
+<label for="input">محتوى الجدول</label><textarea id="input" dir="auto" spellcheck="false" placeholder="id,name,unit,formula,baseline,baseline_year,target,direction,owner,source,frequency"></textarea>
+<div class="actions"><button class="primary" id="run" type="button">افحص البطاقات</button><button id="download" type="button" disabled>نزّل نتائج الفحص JSON</button><button id="clear" type="button">امسح المدخلات</button></div><div id="status" role="status" aria-live="polite"></div>
+<details><summary>الأعمدة والقيم المدعومة</summary><p><code>id,name,unit,formula,baseline,baseline_year,target,direction,owner,source,frequency</code></p><p>الوحدات: <code>percent, count, days, ratio</code> أو: نسبة، عدد، أيام، معدل. الاتجاه: <code>up, down, stable</code> أو: صعود، هبوط، ثابت. اكتب النسبة على مقياس ٠–١٠٠. السنة هي سنة خط الأساس الميلادية.</p></details>
+</section>
+<section id="results" aria-labelledby="resultTitle"><h2 id="resultTitle">٢. راجع النتائج</h2><p class="dim">تفصل النتائج بين الأخطاء الواضحة والأسئلة التي تحتاج حكمًا بشريًا. عدم ظهور ملاحظات لا يعني اعتماد البطاقة.</p><div id="report"><p>ما فيه نتائج بعد.</p></div></section>
+<footer class="dim">لا تتحقق الأداة من صحة المصدر أو ملاءمة المستهدف للسياسة أو الاختصاص. المصادر والأمثلة في الحزمة المرفقة.</footer>
+</main>
+<script>
+"use strict";
+const HEAD=["id","name","unit","formula","baseline","baseline_year","target","direction","owner","source","frequency"];
+const LABEL={id:"المعرّف",name:"اسم المؤشر",unit:"الوحدة",formula:"المعادلة",baseline:"خط الأساس",baseline_year:"سنة خط الأساس",target:"المستهدف",direction:"الاتجاه",owner:"المالك",source:"مصدر البيانات",frequency:"الدورية"};
+const ALIASES={المعرف:"id","معرّف":"id","المعرّف":"id","اسم المؤشر":"name","الوحدة":"unit","المعادلة":"formula","خط الأساس":"baseline","سنة خط الأساس":"baseline_year","المستهدف":"target","الاتجاه":"direction","المالك":"owner","مصدر البيانات":"source","الدورية":"frequency"};
+const SAMPLE=HEAD.join(",")+"\nKPI-01,نسبة الطلبات المعالَجة ضمن المدة,percent,الطلبات المغلقة ضمن المدة ÷ الطلبات المغلقة,72,,90,up,,,ربع سنوي\nKPI-02,متوسط زمن المعالجة,days,مجموع أيام المعالجة ÷ عدد الطلبات المغلقة,8,2025,6,down,فريق تجريبي,بيانات وهمية,شهري\nKPI-03,اكتمال البطاقات,percent,(البطاقات المكتملة ÷ جميع البطاقات) × 100,80,2025,110,up,فريق تجريبي,بيانات وهمية,ربع سنوي";
+function parseCSV(raw){
+ const x=raw.replace(/^\uFEFF/,"");if(!x.trim()) throw Error("أدخل عينة أو اختر ملفًا أولًا.");
+ const line=x.split(/\r?\n/).find(s=>s.trim())||"";
+ const delimiter=line.includes("\t")?"\t":line.includes(";")?";":",";
+ const rows=[];let row=[],cell="",quoted=false,closed=false;
+ function emit(){row.push(cell.trim());cell="";closed=false}
+ function end(){emit();if(row.some(Boolean)) rows.push(row);row=[]}
+ for(let i=0;i<x.length;i++){const c=x[i];if(quoted){
+   if(c==='"' && x[i+1]==='"'){cell+='"';i++}else if(c==='"'){quoted=false;closed=true}else cell+=c;
+ }else if(c===delimiter){emit()}
+ else if(c==="\n"||c==="\r"){if(c==="\r"&&x[i+1]==="\n")i++;end()}
+ else if(c==='"'&&!cell.trim()&&!closed){cell="";quoted=true}
+ else if(c==='"'||(closed&&!/\s/.test(c))){throw Error("تنسيق اقتباس غير صحيح في CSV.")}
+ else if(!closed)cell+=c;
+ }
+ if(quoted)throw Error("يوجد حقل CSV بعلامة اقتباس لم تُغلق.");
+ if(cell||row.length||closed)end();
+ if(rows.length<2)throw Error("يلزم صف عناوين وصف واحد على الأقل.");
+ const headers=rows.shift().map(v=>ALIASES[v]||v.toLowerCase().replace(/\s+/g,"_"));
+ if(new Set(headers).size!==headers.length)throw Error("عناوين الأعمدة مكررة.");
+ if(!headers.includes("name")||!headers.includes("formula"))throw Error("العمودان name وformula مطلوبان.");
+ return rows.map((r,i)=>{if(r.length!==headers.length)throw Error("عدد الحقول لا يطابق العنوان في صف البيانات "+(i+1)+".");return Object.fromEntries(headers.map((k,j)=>[k,r[j]]))});
+}
+function digits(v){return String(v??"").replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)-(c<="٩"?1632:1776))).replace(/٫/g,".").trim()}
+function number(v){let x=digits(v).replace(/\s*[%٪]$/,"");return /^[-+]?\d+(\.\d+)?$/.test(x)?Number(x):NaN}
+function audit(rows){
+ let seen=new Map();for(const r of rows){const id=(r.id||"").toLowerCase();if(id)seen.set(id,(seen.get(id)||0)+1)}
+ return rows.map((r,i)=>{
+  const issues=[];const add=(level,code,msg)=>issues.push({level,code,message:msg});const has=k=>Boolean(String(r[k]??"").trim());
+  for(const k of HEAD)if(!has(k))add("error","missing_"+k,"حقل ناقص: "+LABEL[k]+".");
+  const id=(r.id||"").toLowerCase();if(seen.get(id)>1)add("error","duplicate_id","المعرّف مكرر.");
+  const unit=(r.unit||"").toLowerCase();const pct=["percent","%","٪","نسبة","نسبة مئوية"].includes(unit);
+  if(unit&&!pct&&!["count","days","ratio","عدد","أيام","معدل"].includes(unit))add("review","unit","تحقق من تعريف الوحدة وطريقة عرض قيمها.");
+  const base=number(r.baseline),target=number(r.target);
+  for(const [k,val] of [["baseline",base],["target",target]])if(has(k)){
+   if(!Number.isFinite(val))add("error","invalid_"+k,LABEL[k]+" يجب أن يكون رقمًا.");
+   else if(pct&&(val<0||val>100))add("error","range_"+k,LABEL[k]+" خارج نطاق النسبة 0–100.");
+  }
+  if(has("baseline_year")&&!/^(19|20|21)\d{2}$/.test(digits(r.baseline_year)))add("error","year","سنة خط الأساس ليست سنة ميلادية بأربعة أرقام.");
+  const f=digits(r.formula),dir=(r.direction||"").toLowerCase();
+  if(pct&&f&&!/[×*]\s*100\b|\b100\s*[×*]/.test(f))add("review","percent_scale","لا يظهر الضرب في 100. تحقق هل المعادلة تنتج نسبة 0–1 تُعرض مئويًا أم يجب تحويلها إلى 0–100.");
+  if(pct&&/[÷/]/.test(f)&&/مغلق|معالج|closed|processed|completed/i.test(f.split(/[÷/]/).slice(1).join(" ")))add("review","denominator","المقام يشير إلى طلبات معالَجة أو مغلقة. تحقق هل تُستبعد الطلبات المفتوحة عمدًا أم أن المقام يجب أن يشمل جميع الطلبات المستحقة.");
+  if(Number.isFinite(base)&&Number.isFinite(target)){
+   if((["up","صعود"].includes(dir)&&target<base)||(["down","هبوط"].includes(dir)&&target>base)||(["stable","ثابت"].includes(dir)&&target!==base))add("review","direction","المستهدف لا ينسجم ظاهريًا مع الاتجاه وخط الأساس. تحقق من سبب الاختيار.");
+  }
+  if(dir&&!["up","down","stable","صعود","هبوط","ثابت"].includes(dir))add("review","unknown_direction","الاتجاه غير معروف: استخدم up أو down أو stable.");
+  return {id:r.id||String(i+1),name:r.name||"بطاقة بلا اسم",issues};
+ });
+}
+function summary(results){return {cards:results.length,errors:results.flatMap(x=>x.issues).filter(x=>x.level==="error").length,reviews:results.flatMap(x=>x.issues).filter(x=>x.level==="review").length,clear:results.filter(x=>!x.issues.length).length}}
+if(typeof module!=="undefined")module.exports={parseCSV,audit,summary,SAMPLE};
+if(typeof document!=="undefined"){
+ const $=id=>document.getElementById(id);let last=null;
+ function element(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e}
+ function reset(message){last=null;$("download").disabled=true;$("status").textContent=message||"";$("report").replaceChildren(element("p","ما فيه نتائج بعد."))}
+ function show(data){const stats=element("div",undefined,"stats");for(const [val,label] of [[data.summary.cards,"البطاقات"],[data.summary.errors,"أخطاء"],[data.summary.reviews,"تحتاج تحققًا"],[data.summary.clear,"بلا ملاحظات"]]){
+  const box=element("div",undefined,"stat");box.append(element("strong",String(val)),element("span",label));stats.append(box)}
+  $("report").replaceChildren(stats);
+  for(const r of data.results){const col=element("article",undefined,"card");col.append(element("h3",r.id+" · "+r.name));if(!r.issues.length)col.append(element("p","لا توجد ملاحظات آلية.","good"));else{const ul=element("ul");for(const q of r.issues){const li=element("li");li.append(element("span",q.level==="error"?"خطأ":"تحقق","tag "+q.level),document.createTextNode(q.message));ul.append(li)}col.append(ul)}$("report").append(col)}
+ }
+ function run(){try{const results=audit(parseCSV($("input").value));last={version:"0.1.0",summary:summary(results),results};show(last);$("download").disabled=false;$("status").textContent="اكتمل فحص "+results.length+" بطاقات."}catch(e){reset(e.message)}}
+ $("sample").addEventListener("click",()=>{$("input").value=SAMPLE;run()});
+ $("run").addEventListener("click",run);
+ $("input").addEventListener("input",()=>reset("أعد الفحص بعد تعديل البيانات."));
+ $("clear").addEventListener("click",()=>{$("input").value="";$("file").value="";reset("مُسحت المدخلات والنتائج.")});
+ $("file").addEventListener("change",async ev=>{const f=ev.target.files[0];if(!f)return;if(f.size>2000000){reset("الحد الأقصى لملف العينة 2 MB.");return}try{$("input").value=await f.text();run()}catch(_){reset("تعذرت قراءة الملف.")}});
+ $("download").addEventListener("click",()=>{if(!last)return;const url=URL.createObjectURL(new Blob([JSON.stringify(last,null,2)],{type:"application/json"}));const a=element("a");a.href=url;a.download="kpi-check-report.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+}
+</script></body></html>
